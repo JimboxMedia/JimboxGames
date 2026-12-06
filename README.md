@@ -7,4 +7,4 @@ Hub de minijuegos para jugar en grupo desde el celular o la computadora.
 
 Página estática (sin servidor). El multijugador es P2P con [PeerJS](https://peerjs.com); el navegador del master es el anfitrión y debe quedar abierto durante la partida.
 
-Juegos: IMPOSTOR (Juego 2, 3 y 4 próximamente).
+Juegos: IMPOSTOR, EVITA LA PALABRA (Juego 3 y 4 próximamente).

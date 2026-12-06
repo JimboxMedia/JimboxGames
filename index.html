@@ -88,6 +88,17 @@ canvas{width:100%;aspect-ratio:4/3;background:#fff;border-radius:16px;touch-acti
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000c;padding:12px 18px;border-radius:14px;z-index:9;font-weight:600}
 .err{color:var(--red);font-weight:600}
 .badge{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--mu);font-weight:700}
+.evrow{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.evrow.out{border-color:var(--red);background:#3a1630}
+.evname{font-weight:700;color:var(--mu);font-size:14px}
+.evword{font-size:22px;font-weight:800;word-break:break-word}
+.evrow.out .evword{text-decoration:line-through;opacity:.7}
+.evsame{font-size:13px;color:var(--c);font-weight:700;text-decoration:none}
+.evlbl{font-size:13px;font-weight:700;min-width:70px;text-align:right}
+.switch{position:relative;width:62px;height:34px;border-radius:999px;padding:0;background:#4a3b74;box-shadow:none;flex:none;transition:background .15s}
+.switch i{position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .15s}
+.switch.on{background:var(--red)}.switch.on i{left:32px}
+.switch:active{transform:none}
 </style>
 </head>
 <body>

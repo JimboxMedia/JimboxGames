@@ -61,9 +61,47 @@ const GAMES = {
       if (!H.x.imp) return {};
       return { text: pid === H.x.imp ? H.x.impText : H.x.partText, vote: H.x.votes?.[pid] || null };
     }
+  },
+
+  evita: {
+    name: 'EVITA LA PALABRA', em: '🚫', min: 2, desc: 'Escribes una palabra secreta de una categoría. Quien escriba la misma queda fuera. Gana el último en pie.',
+    start(H) { H.st.d = { round: 0, alive: H.online().map(p => p.id), winner: null }; H.st.players.forEach(p => H.add(p.id, 0)); this.setup(H); },
+    setup(H) {
+      const d = H.st.d; H.clearTimer();
+      d.alive = d.alive.filter(id => H.player(id));
+      Object.assign(d, { cat: null, locked: [], res: null, word: null, allOut: false });
+      H.x.word = null; H.x.ans = {}; H.x.elim = {};
+      L.ev = { cat: L.ev?.cat || '', word: '' };
+      H.st.phase = 'setup'; H.sync();
+    },
+    next(H) { this.setup(H); },
+    lockMaster(H, cat, word) {
+      const d = H.st.d; d.round++; d.cat = cat; H.x.word = word; H.x.ans = {}; H.x.elim = {}; d.locked = [];
+      H.st.phase = 'write'; H.sync();
+    },
+    act(H, pid, a) {
+      const d = H.st.d;
+      if (H.st.phase !== 'write' || a.a !== 'evword' || !d.alive.includes(pid) || H.x.ans[pid]) return;
+      const w = String(a.v || '').trim().slice(0, 40); if (!w) return;
+      H.x.ans[pid] = w; d.locked = Object.keys(H.x.ans); H.sync();
+    },
+    toggle(H, pid) { H.x.elim[pid] = !H.x.elim[pid]; render(); },
+    confirm(H) {
+      const d = H.st.d;
+      const res = d.alive.map(id => ({ id, w: H.x.ans[id] || null, out: !!H.x.elim[id] }));
+      const stay = res.filter(r => !r.out).map(r => r.id);
+      d.allOut = stay.length === 0;
+      if (!d.allOut) { d.alive = stay; } else res.forEach(r => r.out = false);
+      d.alive.forEach(id => H.add(id, 1));
+      d.res = res; d.word = H.x.word; H.st.phase = 'reveal';
+      if (d.alive.length === 1) { d.winner = d.alive[0]; H.add(d.winner, 3); }
+      H.sync();
+    },
+    reveal(H) { this.confirm(H); },
+    priv(H, pid) { const d = H.st.d; return { alive: d.alive?.includes(pid), myWord: H.x.ans?.[pid] || null }; }
   }
 };
-const SOON = ['Juego 2', 'Juego 3', 'Juego 4'];
+const SOON = ['Juego 3', 'Juego 4'];
 
 /* ====================== ANFITRIÓN (master) ====================== */
 let H = null;
@@ -304,8 +342,48 @@ const MV = {
       <div class="card"><div class="badge">Votos</div><div class="rank" style="margin-top:10px">${d.res.map(r => `<div><span>${name(st, r.id)}</span><span>${r.n}</span></div>`).join('') || '<p class="mu">Sin votos</p>'}</div></div>
       <div class="card"><div class="badge">Puntos</div><div style="margin-top:10px">${ranking(st)}</div></div>
       <div class="row" style="justify-content:center"><button class="big" data-act="next">Nueva ronda →</button><button class="ghost" data-act="final">Terminar sesión 🏆</button></div>`);
+  },
+  evita(st) {
+    const d = st.d, ev = L.ev || (L.ev = { cat: '', word: '' });
+    if (st.phase === 'final') return vFinal(st);
+    const box = h => `<div class="col" style="max-width:680px;margin:0 auto;width:100%">${h}</div>`;
+    const aliveChips = `<div class="players" style="justify-content:center">${d.alive.map(id => `<span class="chip">${name(st, id)}</span>`).join('')}</div>`;
+    if (st.phase === 'setup') return box(`<div class="center"><span class="pill">Ronda ${d.round + 1} · Quedan ${d.alive.length}</span></div>
+      <h2 class="center">Escribe la categoría y tu palabra secreta</h2>
+      <form class="col" data-form="evmaster">
+        <label class="badge">📂 Categoría (la verán los jugadores)</label>
+        <input id="in-evcat" maxlength="40" autocomplete="off" placeholder="Ej: Marcas de carro" value="${esc(ev.cat)}">
+        <label class="badge" style="color:var(--red)">🔒 Tu palabra (secreta)</label>
+        <input id="in-evword" maxlength="40" autocomplete="off" placeholder="Ej: Ford" value="${esc(ev.word)}">
+        <button class="big full" type="submit">🔒 Bloquear palabra</button>
+      </form>${aliveChips}`);
+    if (st.phase === 'write') {
+      const rows = d.alive.map(id => {
+        const w = H.x.ans[id], on = !!H.x.elim[id], same = w && norm(w) === norm(H.x.word);
+        return `<div class="evrow ${on ? 'out' : ''}"><div class="grow"><div class="evname">${name(st, id)}</div>
+          <div class="evword">${w ? esc(w) + (same ? ' <span class="evsame">⚠️ igual</span>' : '') : '<span class="mu dots">escribiendo</span>'}</div></div>
+          <button class="switch ${on ? 'on' : ''}" data-act="evElim" data-v="${esc(id)}" aria-label="Eliminar jugador"><i></i></button>
+          <span class="evlbl">${on ? 'Eliminado' : 'Eliminar'}</span></div>`;
+      }).join('');
+      const n = Object.values(H.x.elim).filter(Boolean).length;
+      return box(`<div class="row" style="justify-content:space-between"><span class="pill">Ronda ${d.round} · 📂 ${esc(d.cat)}</span><span class="pill">Tu palabra: <b>${esc(H.x.word)}</b></span></div>
+        <h2 class="center">Respuestas (${d.locked.length}/${d.alive.length})</h2>
+        <div class="col">${rows}</div>
+        <button class="big full g-impostor" data-act="evConfirm">Confirmar eliminados (${n})</button>`);
+    }
+    return box(evResult(st, true));
   }
+
 };
+function evResult(st, isM, me = {}) {
+  const d = st.d, outN = d.res.filter(r => r.out).length;
+  const title = d.winner ? `🏆 ¡${name(st, d.winner)} gana!` : d.allOut ? '😅 Todos dijeron la palabra: nadie sale' : outN ? `${outN} eliminado${outN > 1 ? 's' : ''}` : '😎 Nadie dijo la palabra';
+  const mine = !isM ? (d.winner === myId ? '<p class="center" style="font-size:22px;font-weight:800;color:var(--c)">¡Ganaste! 🎉</p>' : me.alive ? '<p class="center" style="font-size:20px;font-weight:800;color:var(--d)">✅ Sigues en juego</p>' : '<p class="center" style="font-size:20px;font-weight:800;color:var(--red)">❌ Estás fuera</p>') : '';
+  return `<h2 class="center">${title}</h2>${mine}
+    <div class="center mu">📂 ${esc(d.cat)}</div><div class="badge center">Palabra del master</div><div class="secret imp" style="padding:18px">${esc(d.word)}</div>
+    <div class="col">${d.res.map(r => `<div class="evrow ${r.out ? 'out' : ''}"><div class="grow"><div class="evname">${name(st, r.id)}</div><div class="evword">${r.w ? esc(r.w) : '<span class="mu">(no escribió)</span>'}</div></div><span class="evlbl" style="color:${r.out ? 'var(--red)' : 'var(--d)'}">${r.out ? '❌ Eliminado' : '✅ Continúa'}</span></div>`).join('')}</div>
+    ${isM ? (d.winner ? `<div class="row" style="justify-content:center"><button class="big" data-act="again">Jugar otra vez</button><button class="ghost" data-act="lobby">Elegir otro juego</button></div>` : `<button class="big full" data-act="next">Siguiente ronda (${d.alive.length} jugadores) →</button>`) : ''}`;
+}
 const feedHtml = st => st.d.feed.map(f => f.ok ? `<div class="good">✅ ${esc(f.n)} adivinó</div>` : `<div><b>${esc(f.n)}:</b> ${esc(f.t)}</div>`).join('') || '<span class="mu">Aún nada…</span>';
 function vFinal(st) {
   const isM = L.role === 'master';
@@ -339,7 +417,23 @@ const PV = {
     return `<div class="wait"><div style="font-size:64px">${d.caught ? (iWasImp ? '😵' : '🎯') : (iWasImp ? '😈' : '🤦')}</div>
       <h2>${iWasImp ? (d.caught ? '¡Te atraparon! Eras el impostor' : '¡Eras el impostor y no te descubrieron! +3') : (d.caught ? 'Atraparon a ' + name(st, d.imp) : name(st, d.imp) + ' era el impostor')}</h2>
       <p class="mu">Impostor: <b>${esc(d.impText)}</b> · Participantes: <b>${esc(d.partText)}</b></p></div>`;
+  },
+  evita(st, me) {
+    const d = st.d;
+    if (st.phase === 'setup') return waitMsg(me.alive ? 'El master está eligiendo su palabra' : 'Estás fuera. Mira cómo sigue el juego', me.alive ? '🤫' : '👀');
+    if (st.phase === 'write') {
+      if (!me.alive) return waitMsg(`Estás fuera. Categoría: ${esc(d.cat)}`, '👀');
+      const head = `<div class="center"><span class="pill">Ronda ${d.round}</span></div><div class="badge center">Categoría</div><div class="q">${esc(d.cat)}</div>`;
+      if (me.myWord) return `<div class="col" style="max-width:520px;margin:0 auto;width:100%">${head}<div class="badge center">Tu palabra (bloqueada 🔒)</div><div class="secret">${esc(me.myWord)}</div><p class="center mu dots">Esperando a los demás</p></div>`;
+      return `<div class="col" style="max-width:520px;margin:0 auto;width:100%">${head}
+        <p class="center mu">Escribe una palabra de la categoría. ¡Que no sea la del master!</p>
+        <form class="col" data-form="evword"><input id="in-evp" maxlength="40" autocomplete="off" placeholder="Tu palabra">
+        <button class="big full g-impostor" type="submit">🔒 Bloquear mi palabra</button></form>
+        <p class="center mu" style="font-size:14px">Una vez bloqueada ya no puedes cambiarla.</p></div>`;
+    }
+    return `<div class="col" style="max-width:520px;margin:0 auto;width:100%">${evResult(st, false, me)}</div>`;
   }
+
 };
 
 /* ====================== RENDER + EVENTOS ====================== */
@@ -392,6 +486,8 @@ const ACT = {
   impWho(v) { L.ms.who = v; render(); },
   impGo: () => M.impGo(),
   impShow() { L.showImp = !L.showImp; render(); },
+  evElim(v) { GAMES.evita.toggle(H, v); },
+  evConfirm() { GAMES.evita.confirm(H); },
   color(v) { cv.color = v; render(); }, size(v) { cv.size = +v; render(); },
   clr() { cv.clear(); send({ a: 'clr' }); }
 };
@@ -400,6 +496,7 @@ document.addEventListener('click', e => {
   e.preventDefault(); ACT[b.dataset.act]?.(b.dataset.v);
 });
 document.addEventListener('input', e => { if (!L.ms) return; if (e.target.id === 'in-imp') L.ms.imp = e.target.value; if (e.target.id === 'in-part') L.ms.part = e.target.value; });
+document.addEventListener('input', e => { if (!L.ev) return; if (e.target.id === 'in-evcat') L.ev.cat = e.target.value; if (e.target.id === 'in-evword') L.ev.word = e.target.value; });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target.dataset.form;
   if (f === 'go') {
@@ -407,6 +504,13 @@ document.addEventListener('submit', e => {
     L.name = n; localStorage.mf_name = n; L.err = '';
     if (L.role === 'master') hostRoom(makeCode());
     else { const c = ($('#in-code').value || '').toUpperCase().replace(/[^A-Z]/g, ''); if (c.length !== 4) { L.err = 'El código tiene 4 letras'; return render(); } L.code = c; joinRoom(); }
+  } else if (f === 'evmaster') {
+    const c = $('#in-evcat').value.trim(), w = $('#in-evword').value.trim();
+    if (!c || !w) return toast('Escribe la categoría y tu palabra');
+    L.ev = { cat: c, word: '' }; GAMES.evita.lockMaster(H, c, w);
+  } else if (f === 'evword') {
+    const w = $('#in-evp').value.trim(); if (!w) return toast('Escribe tu palabra');
+    send({ a: 'evword', v: w }); C.me.myWord = w; render();
   } else if (f === 'imptexts') {
     const a = $('#in-imp').value.trim(), b = $('#in-part').value.trim();
     if (!a || !b) return toast('Escribe los dos textos');
